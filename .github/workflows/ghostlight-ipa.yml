@@ -2,8 +2,7 @@ name: Build Ghostlight unsigned IPA
 
 on:
   push:
-    paths:
-      - ".github/workflows/ghostlight-ipa.yml"
+    branches: [main]
   workflow_dispatch:
 
 permissions:
