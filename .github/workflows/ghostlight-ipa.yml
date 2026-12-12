@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - name: Checkout Ghostlight source
@@ -21,16 +21,9 @@ jobs:
           ref: main
           path: Ghostlight
 
-      - name: Select latest Xcode
+      - name: Select Xcode 27.2
         run: |
-          echo "Available Xcode:"
-          ls -1 /Applications | grep Xcode || true
-          XCODE_APP=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -n 1)
-          if [ -z "$XCODE_APP" ]; then
-            echo "No Xcode installation found on runner."
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           xcodebuild -showsdks
 
@@ -56,6 +49,7 @@ jobs:
             -project Ghostlight.xcodeproj \
             -scheme Ghostlight \
             -configuration Release \
+            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/GhostlightDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
