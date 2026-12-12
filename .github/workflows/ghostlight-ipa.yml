@@ -1,0 +1,84 @@
+name: Build Ghostlight unsigned IPA
+
+on:
+  push:
+    paths:
+      - ".github/workflows/ghostlight-ipa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Ghostlight source
+        uses: actions/checkout@v4
+        with:
+          repository: NYLLON-SOFTWARE/ghostlight
+          ref: main
+          path: Ghostlight
+
+      - name: Select latest Xcode
+        run: |
+          echo "Available Xcode:"
+          ls -1 /Applications | grep Xcode || true
+          XCODE_APP=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -n 1)
+          if [ -z "$XCODE_APP" ]; then
+            echo "No Xcode installation found on runner."
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Verify required iOS SDK
+        working-directory: Ghostlight
+        run: |
+          SDK_VERSION=$(xcodebuild -showsdks | sed -n 's/.*iOS \([0-9][0-9.]*\).*/\1/p' | sort -V | tail -n 1)
+          echo "Detected iOS SDK: ${SDK_VERSION:-unknown}"
+          if [ -z "$SDK_VERSION" ]; then
+            echo "Could not detect an iOS SDK."
+            exit 1
+          fi
+          if ! awk -v v="$SDK_VERSION" 'BEGIN { split(v,a,"."); if (a[1] > 27 || (a[1] == 27 && a[2] >= 1)) exit 0; exit 1 }'; then
+            echo "Ghostlight requires the iOS 27.1 SDK or newer; runner has $SDK_VERSION."
+            exit 1
+          fi
+
+      - name: Build unsigned device app
+        working-directory: Ghostlight
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Ghostlight.xcodeproj \
+            -scheme Ghostlight \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/GhostlightDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build | tee "$RUNNER_TEMP/ghostlight-build.log"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/GhostlightDerivedData/Build/Products/Release-iphoneos/Ghostlight.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Ghostlight.app"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/Ghostlight-unsigned.ipa" Payload
+          test -s "$GITHUB_WORKSPACE/Ghostlight-unsigned.ipa"
+          unzip -l "$GITHUB_WORKSPACE/Ghostlight-unsigned.ipa" | head -n 25
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ghostlight-unsigned-IPA
+          path: Ghostlight-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
